@@ -17,7 +17,9 @@
 // ⚠ Never remove a registered implementation: it is the only way to verify past draws.
 
 import { reproduce as reproduceV1 } from './v1/reproduce.js';
+import { reproduce as reproduceV2 } from './v2/reproduce.js';
 
 export const REPRODUCE_BY_LOGIC_VERSION = {
   v1: reproduceV1,
+  v2: reproduceV2,
 };

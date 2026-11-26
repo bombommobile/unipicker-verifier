@@ -59,6 +59,10 @@ const OPTIONAL_NUMERIC_SETTING = [
   'lotteryNumberTrunEndNum',
 ];
 
+// Preference draw options. The two switches are required booleans for a preference category; the method may be blank (read as DRAW_ORDER).
+export const PREFERENCE_ASSIGN_METHOD_VALUES = ['', 'DRAW_ORDER', 'FIRST_CHOICE'];
+const PREFERENCE_SWITCHES = ['remainAutoAssignUse', 'preliminaryAllLoserUse'];
+
 // Result ordering (setting.drawingResultSort), an optional field written only by lucky-number draws.
 // ⚠ An empty string is a value: the draw reads it as draw order, so treating it as absent would change the reproduced order.
 export const RESULT_SORT_VALUES = ['', 'ASC', 'DESC', 'DRAW'];
@@ -107,7 +111,21 @@ export const validateBundle = (b) => {
     else if (!typeOk(v, type)) add('msg.bundle.fieldType', { field: path, type });
   }
 
-  if (b.setting && typeof b.setting === 'object' && !Array.isArray(b.setting)) {
+  const cat = findCategory(at(b, 'drawing.category.id'));
+  const isPreference = !!(cat && cat.preference);
+  const settingOk = b.setting && typeof b.setting === 'object' && !Array.isArray(b.setting);
+
+  if (settingOk && isPreference) {
+    for (const key of PREFERENCE_SWITCHES) {
+      if (typeof b.setting[key] !== 'boolean') add('msg.bundle.fieldType', { field: `setting.${key}`, type: 'boolean' });
+    }
+    const method = b.setting.preferenceAssignMethod;
+    if (method != null && !PREFERENCE_ASSIGN_METHOD_VALUES.includes(method)) {
+      add('msg.bundle.fieldType', { field: 'setting.preferenceAssignMethod', type: PREFERENCE_ASSIGN_METHOD_VALUES.map((v) => v || "''").join('|') });
+    }
+  }
+
+  if (settingOk) {
     for (const key of OPTIONAL_NUMERIC_SETTING) {
       const v = b.setting[key];
       if (isEmpty(v)) continue; // optional field: absent is fine
@@ -139,7 +157,8 @@ export const validateBundle = (b) => {
   if (Array.isArray(b.winSettingList)) {
     // Categories with no win setting at all, such as tournament pairings (winSetting: 'none' in domain/categories.js), legitimately have an empty list.
     // ⚠ An unknown category is not allowed to be empty, or a bundle with a missing setting would pass.
-    const cat = findCategory(at(b, 'drawing.category.id'));
+    // ⚠ A preference draw that makes every loser a backup leaves the backup rows' count blank — the count is not read then.
+    const blankBackupCountOk = isPreference && settingOk && b.setting.preliminaryAllLoserUse === true;
     if (b.winSettingList.length < 1) {
       if (!cat || cat.winSetting !== 'none') add('msg.bundle.winSettingEmpty');
     }
@@ -147,7 +166,9 @@ export const validateBundle = (b) => {
       for (let i = 0; i < b.winSettingList.length; i++) {
         const w = b.winSettingList[i];
         if (!w || typeof w !== 'object') add('msg.bundle.winSettingRow', { index: i + 1 });
-        else if (w.winCount == null || w.winCount === '') add('msg.bundle.winSettingCount', { index: i + 1 });
+        else if ((w.winCount == null || w.winCount === '') && !(blankBackupCountOk && w.isPreliminary)) {
+          add('msg.bundle.winSettingCount', { index: i + 1 });
+        }
       }
     }
   }
@@ -165,4 +186,26 @@ export const validateBundle = (b) => {
   }
 
   return out;
+};
+
+// mass.json of a v2 package: the sealed manifest hash, the manifest summary and the draw trail the replay is compared with.
+// ⚠ The field names are the bundle writer's; renaming one on either side makes every v2 bundle unreadable.
+const HEX64 = /^[0-9a-f]{64}$/;
+
+/**
+ * Checks the shape of a v2 mass.json.
+ * @returns {string|null} the violated code, or null when the shape holds
+ */
+export const massV2Violation = (mass) => {
+  if (!mass || Number(mass.formatVersion) !== 2) return 'msg.bundle.massV2Shape';
+  if (!HEX64.test(String(mass.manifestSha256 || ''))) return 'msg.bundle.massV2Seal';
+  if (mass.packageZipSha256 != null && !HEX64.test(String(mass.packageZipSha256))) return 'msg.bundle.massV2Shape';
+  const m = mass.manifest;
+  if (!m || typeof m !== 'object' || !(Number(m.totalLines) > 0)) return 'msg.bundle.massNoTotalLines';
+  if (!Array.isArray(mass.candidates) || !Array.isArray(mass.alreadyWon) || !Array.isArray(mass.winnerLines)) return 'msg.bundle.massV2Shape';
+  for (const c of mass.candidates) {
+    if (!c || !Number.isInteger(c.line) || !Number.isInteger(c.round) || !['winner', 'preliminary'].includes(c.stage)) return 'msg.bundle.massV2Shape';
+    if (!['win', 'skip', 'unused'].includes(c.result)) return 'msg.bundle.massV2Shape';
+  }
+  return null;
 };

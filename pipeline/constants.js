@@ -24,6 +24,12 @@ export const LOTTERY_WEIGHT_DRAW_METHOD = WEIGHT_DRAW_METHOD.SECTION;
 // Backup-winner draw method: TYPE = per group, ALL = one pool
 export const PRELIMINARY_ORDER_TYPE = { TYPE: { id: 'TYPE' }, ALL: { id: 'ALL' } };
 
+// Preference draw: the most preferences an entrant can list, and the assignment method (preferenceAssignMethod).
+// DRAW_ORDER walks entrants in draw order, each taking their first open preference; FIRST_CHOICE fills preference
+// round by round. ⚠ Any other value, blank included, is read as DRAW_ORDER, as the draw does.
+export const PREFERENCE_MAX_COUNT = 10;
+export const PREFERENCE_ASSIGN_METHOD = { DRAW_ORDER: { id: 'DRAW_ORDER' }, FIRST_CHOICE: { id: 'FIRST_CHOICE' } };
+
 // Category id of the backup-order draw (all) — decides both a winner group name and a sort branch
 export const PRESALE_PRELIMINARY_ORDER_ID = 'PRESALE_PRELIMINARY_ORDER';
 

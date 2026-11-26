@@ -17,7 +17,7 @@
 // The verifier has to reproduce with the logic as it stood when the draw ran, not the logic of today.
 //
 // ⚠ This file changes when the draw logic changes, not when a release goes out.
-//   A release that leaves the logic alone (5.1.1, 5.2.0 and so on) does not touch the table below: its last range is open at the top.
+//   A release that leaves the logic alone does not touch the table below: its last range is open at the top.
 
 import { msg, MessageError } from '../msg/index.js';
 
@@ -31,14 +31,14 @@ export const MIN_APP_VERSION = '5.1.0';
 //   ② append { logicVersion: 'v2', fromAppVersion: '<the changed version>' } (the implementation goes in pipeline/v2/).
 // ⚠ Never edit the fromAppVersion or logicVersion of an existing entry: it would break verification of draws already run in that range.
 export const LOGIC_VERSIONS = [
-  { logicVersion: 'v1', fromAppVersion: '5.1.0' }, // logic first shipped with the verifier
-  // { logicVersion: 'v2', fromAppVersion: '5.3.0' }, // one line on what changed
+  { logicVersion: 'v1', fromAppVersion: '5.1.0', untilAppVersion: '5.1.0' }, // logic first shipped with the verifier
+  { logicVersion: 'v2', fromAppVersion: '5.1.1' }, // bulk package v2: applicant check, refill from the lines left, separate backup stage
 ];
 
 // The most recent app version whose draw sources were compared and found unchanged.
 // ⚠ The fingerprint baseline of the ported sources lives on the app side. This must equal the app version of that baseline,
 //   and the app tests compare the two, so re-taking the baseline means raising this as well.
-export const CONFIRMED_APP_VERSION = '5.1.0';
+export const CONFIRMED_APP_VERSION = '5.1.1';
 
 // Reads '5.1.1', 'v5.1.1' and '5.1.1-beta.2' all as [5,1,1]. A pre-release/build tail plays no part in range
 // matching. Anchored to the string's end, so trailing junk ('5x', '5.1.bad', '5.1.0evil') is rejected, not truncated.

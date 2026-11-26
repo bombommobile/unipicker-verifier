@@ -14,7 +14,7 @@
 // consent. See LICENSE in the repository root for the complete terms.
 
 // Pure comparer between the reproduction and the result file: winners and backups are matched position by position.
-// ⚠ The comparison is by identity (the winner's entry data) at each position. Group labels differ between reproduction and file, so they are shown but never judged on.
+// ⚠ The comparison is by identity (the winner's entry data) at each position. Group labels differ between reproduction and file, so they are shown but never judged on — except a preference draw's winning item.
 
 // The internal marker for a category without groups (UNI_PKR_NONE) is never shown on screen
 const NONE = 'UNI_PKR_NONE';
@@ -35,6 +35,7 @@ export const normalizeReproduced = (winnerList, opts = {}) =>
     const matchOrig = w.matchEntryDataOriginal != null ? w.matchEntryDataOriginal : w.matchEntryData != null ? w.matchEntryData : '';
     return {
       entryData: isMatch ? pairKey(orig, matchOrig) : String(orig),
+      uniqueData: plain(w.entryUniqueData),
       // The group that came from the entrant file, placed beside the same column of the result file so it is visible who belongs where
       type: plain(w.winnerEntryType),
       // Companion assignment joins the winning groups with commas, so the per-row group (winnerListEntryGroup) comes first; the result file stores that value too
@@ -46,10 +47,13 @@ export const normalizeReproduced = (winnerList, opts = {}) =>
 
 // One row matches when the winner's identity (the entry data) is the same. Group labels are display only and stay out of the decision.
 // ⚠ An empty identity on both sides is not an identity match — it means neither side could be read.
-const rowMatch = (a, b) => !!a && !!b && a.entryData === b.entryData && a.entryData !== '';
+// ⚠ With withUnique (entry-number categories) the entry number must match too, and an empty one is unreadable, not a match.
+const rowMatch = (a, b, withUnique = false) =>
+  !!a && !!b && a.entryData === b.entryData && a.entryData !== '' && (!withUnique || (a.uniqueData === b.uniqueData && a.uniqueData !== ''));
 
-// Compares two lists position by position, yielding the first mismatch and a per-row result
-const compareList = (expected, actual) => {
+// Compares two lists position by position, yielding the first mismatch and a per-row result.
+// ⚠ judgeItem is for preference draws only: the assigned item is the result there, so a winner's item (group) must match too.
+const compareList = (expected, actual, judgeItem = false, withUnique = false) => {
   const len = Math.max(expected.length, actual.length);
   const rows = [];
   let matched = 0;
@@ -57,12 +61,16 @@ const compareList = (expected, actual) => {
   for (let i = 0; i < len; i++) {
     const e = expected[i] || null;
     const a = actual[i] || null;
-    const ok = rowMatch(e, a);
+    const same = rowMatch(e, a, withUnique);
+    const itemMismatch = judgeItem && same && e.group !== a.group;
+    const ok = same && !itemMismatch;
     if (ok) matched++;
     else if (firstMismatch === null) firstMismatch = i;
-    rows.push({ index: i, order: e ? e.order : a ? a.order : i + 1, group: e ? e.group : a ? a.group : '', expected: e, actual: a, ok });
+    const row = { index: i, order: e ? e.order : a ? a.order : i + 1, group: e ? e.group : a ? a.group : '', expected: e, actual: a, ok };
+    if (itemMismatch) row.itemMismatch = true;
+    rows.push(row);
   }
-  return {
+  const out = {
     expectedTotal: expected.length,
     actualTotal: actual.length,
     matched,
@@ -70,32 +78,45 @@ const compareList = (expected, actual) => {
     countMismatch: expected.length !== actual.length,
     rows,
   };
+  if (judgeItem) {
+    out.itemMismatches = rows
+      .filter((r) => r.itemMismatch)
+      .map((r) => ({ index: r.index, entryData: r.expected.entryData, expected: r.expected.group, actual: r.actual.group }));
+  }
+  return out;
 };
 
 /**
  * Compares the reproduction against the result file.
  * @param {Array} reproducedRows the result of normalizeReproduced(), or rows in the same shape
  * @param {Array} fileRows rows in that same shape, produced by the result-file parser
+ * @param {{isPreferenceDraw?: boolean, compareUniqueData?: boolean}} [opts] isPreferenceDraw also judges each winner's assigned item; backup rows stay identity-only.
+ *   compareUniqueData also judges the entry number of every row (entry-number categories)
  * @returns the verdict, a summary, and the diff for winners and backups
  */
-export const compare = (reproducedRows, fileRows) => {
+export const compare = (reproducedRows, fileRows, opts = {}) => {
   const expMain = reproducedRows.filter((r) => !r.isPreliminary);
   const expPre = reproducedRows.filter((r) => r.isPreliminary);
   const actMain = fileRows.filter((r) => !r.isPreliminary);
   const actPre = fileRows.filter((r) => r.isPreliminary);
 
-  const winner = compareList(expMain, actMain);
-  const preliminary = compareList(expPre, actPre);
+  const judgeItem = !!opts.isPreferenceDraw;
+  const withUnique = !!opts.compareUniqueData;
+  const winner = compareList(expMain, actMain, judgeItem, withUnique);
+  const preliminary = compareList(expPre, actPre, false, withUnique);
 
   const isMatch =
     winner.firstMismatch === null && !winner.countMismatch && preliminary.firstMismatch === null && !preliminary.countMismatch;
 
+  const summary = {
+    winner: { expected: winner.expectedTotal, actual: winner.actualTotal, matched: winner.matched },
+    preliminary: { expected: preliminary.expectedTotal, actual: preliminary.actualTotal, matched: preliminary.matched },
+  };
+  if (judgeItem) summary.winItem = { mismatched: winner.itemMismatches.length, first: winner.itemMismatches[0] || null };
+
   return {
     isMatch,
-    summary: {
-      winner: { expected: winner.expectedTotal, actual: winner.actualTotal, matched: winner.matched },
-      preliminary: { expected: preliminary.expectedTotal, actual: preliminary.actualTotal, matched: preliminary.matched },
-    },
+    summary,
     winner,
     preliminary,
   };

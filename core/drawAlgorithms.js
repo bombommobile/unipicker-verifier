@@ -139,3 +139,42 @@ export const floydSample = (rng, N, k, onDraw) => {
 
   return order;
 };
+
+/**
+ * Floyd sampling over the values left — the M = N - excluded values of [1..N] are renumbered 1..M, floydSample(rng, M, k)
+ * picks among them, and each picked rank is mapped back to its real value.
+ * RNG use equals floydSample(rng, M, k); with nothing excluded the result equals floydSample(rng, N, k).
+ * ⚠ Contract — excludedSorted holds distinct integers in 1..N in ascending order; anything else throws.
+ * @param {{next: () => number}} rng
+ * @param {number} N the total (an integer)
+ * @param {number[]} excludedSorted values already taken (ascending, distinct)
+ * @param {number} k how many to pick
+ * @param {(info: {index: number, t: number, i: number, picked: number, collision: boolean, log: string[], value: number}) => void} [onDraw]
+ *        floydSample's per-round info plus the real value; t, i and picked are ranks in 1..M
+ * @returns {number[]} the real values, in pick order, distinct, none excluded
+ */
+export const floydSampleFromRemaining = (rng, N, excludedSorted, k, onDraw) => {
+  if (!Number.isInteger(N) || N <= 0) throw new Error('N must be a positive integer');
+  if (!Array.isArray(excludedSorted)) throw new Error('excludedSorted must be an array');
+  for (let j = 0; j < excludedSorted.length; j++) {
+    const v = excludedSorted[j];
+    if (!Number.isInteger(v) || v < 1 || v > N) throw new Error('excludedSorted must hold integers in 1..N');
+    if (j > 0 && v <= excludedSorted[j - 1]) throw new Error('excludedSorted must be strictly ascending');
+  }
+  const M = N - excludedSorted.length;
+
+  // real value of rank r = r + (count of j with excluded[j] - j <= r); excluded[j] - j never decreases, so binary search
+  const toValue = (rank) => {
+    let lo = 0;
+    let hi = excludedSorted.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (excludedSorted[mid] - mid <= rank) lo = mid + 1;
+      else hi = mid;
+    }
+    return rank + lo;
+  };
+
+  const ranks = floydSample(rng, M, k, onDraw ? (info) => onDraw({ ...info, value: toValue(info.picked) }) : undefined);
+  return ranks.map(toValue);
+};

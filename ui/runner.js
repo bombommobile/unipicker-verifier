@@ -115,8 +115,8 @@ const onMessage = (m) => {
     if (!pending) return;
     const { job, token } = pending;
     pending = null;
-    // The bytes are transferred, not copied; a re-run reads them from the File again
-    const transfer = [job.bundle.buffer].concat(job.package ? [job.package.buffer] : []);
+    // The bundle bytes are transferred, not copied; a re-run reads them from the File again. A package File is cloned as a handle.
+    const transfer = [job.bundle.buffer].concat(job.package && job.package.buffer ? [job.package.buffer] : []);
     worker.postMessage({ type: 'run', token, locale: getLocale(), bundle: job.bundle, package: job.package }, transfer);
     return;
   }
@@ -134,7 +134,7 @@ const onMessage = (m) => {
 
 /**
  * Starts the reproduction thread on one job. The bytes are handed over once the Worker says it is ready.
- * @param {{job: {bundle: Uint8Array, package: Uint8Array|null}, token: number, onError: (e: ErrorEvent) => void}} run
+ * @param {{job: {bundle: Uint8Array, package: Uint8Array|Blob|null}, token: number, onError: (e: ErrorEvent) => void}} run
  */
 export const startWorker = ({ job, token, onError }) => {
   pending = { job, token };

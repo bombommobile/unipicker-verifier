@@ -18,7 +18,7 @@
 // ⚠ No network is used. The seed is checked against the source random value inside the bundle; the origin is never queried again.
 
 import { readBundle } from '../bundle/readBundle.js';
-import { verifyMassPackage } from '../bundle/massPackage.js';
+import { verifyMassPackage, verifyMassPackageV2 } from '../bundle/massPackage.js';
 import { deriveSeed } from '../seed/deriveSeed.js';
 import { reproduce } from '../pipeline/reproduce.js';
 import { unconfirmedMessage } from '../pipeline/logicVersion.js';
@@ -38,6 +38,7 @@ export class CancelledError extends Error {
 
 // Verdicts. Earlier entries are stronger: when several things disagree at once, the user is shown the most fundamental cause.
 export const VERDICT = {
+  INCOMPLETE: 'incomplete', //    the package check stopped before the end (the file could not be read through)
   UNVERIFIABLE: 'unverifiable', // cannot verify: the bundle could not be read, or reproduction does not hold
   PENDING: 'pending', //          cannot judge yet: the result file could not be read in a way we understand
   SEED_MISMATCH: 'seedMismatch', // seed disagrees
@@ -49,6 +50,7 @@ export const VERDICT = {
 // ⚠ Seed and package name a definite cause, so they outrank pending. Pending itself outranks mismatch:
 //   when part of the file could not be read, "the results differ" would be a claim the run cannot make.
 const ORDER = [
+  VERDICT.INCOMPLETE,
   VERDICT.UNVERIFIABLE,
   VERDICT.SEED_MISMATCH,
   VERDICT.PACKAGE_MISMATCH,
@@ -73,18 +75,71 @@ const fillMassIdentity = (winnerList, identities) => {
   return filled === winnerList.length && filled > 0;
 };
 
-const mismatchRows = (list, kind, limit) => {
+const trailKey = (c) => `${c.stage}|${c.round}|${Number(c.line)}|${c.result}|${c.entryData == null ? '' : String(c.entryData)}`;
+const sameList = (a, b) => a.length === b.length && a.every((v, i) => v === b[i]);
+
+/**
+ * Compares the replayed v2 bulk trail with the one in mass.json: candidates in draw order, re-win pairs, winner lines and empty slots.
+ * @returns {{ok: boolean, candidatesMatch: boolean, alreadyWonMatch: boolean, winnerLinesMatch: boolean, vacancyMatch: boolean|null, line: number|null}}
+ */
+export const compareMassTrail = (reproduced, mass) => {
+  const got = reproduced.mass || { candidates: [], skipped: [], vacancy: null };
+  const gotCandidates = got.candidates.map(trailKey);
+  const wantCandidates = (mass.candidates || []).map(trailKey);
+  const candidatesMatch = sameList(gotCandidates, wantCandidates);
+  const pair = (s) => `${Number(s.line)}>${s.sameAsWinnerLine == null ? '' : Number(s.sameAsWinnerLine)}`;
+  const alreadyWonMatch = sameList(got.skipped.map(pair), (mass.alreadyWon || []).map(pair));
+  // As a set: the row order is the result file's to prove, and the app may regroup the list before writing it
+  const lineSet = (list) => list.map(Number).sort((a, b) => a - b).map(String);
+  const winnerLinesMatch = sameList(
+    lineSet((reproduced.winnerList || []).map((w) => w[FIELD_ID.ENTRY_ESSENTIAL_DATA])),
+    lineSet(mass.winnerLines || []),
+  );
+  const vacancyMatch =
+    mass.vacancy == null
+      ? null
+      : Number(mass.vacancy.winner || 0) === Number((got.vacancy || {}).winner || 0) &&
+        Number(mass.vacancy.preliminary || 0) === Number((got.vacancy || {}).preliminary || 0);
+  // The first candidate that differs, so the screen can name a line
+  let line = null;
+  if (!candidatesMatch) {
+    const n = Math.max(gotCandidates.length, wantCandidates.length);
+    for (let i = 0; i < n; i++) {
+      if (gotCandidates[i] !== wantCandidates[i]) {
+        const c = (mass.candidates || [])[i] || got.candidates[i];
+        line = c ? Number(c.line) : null;
+        break;
+      }
+    }
+  }
+  return {
+    ok: candidatesMatch && alreadyWonMatch && winnerLinesMatch && vacancyMatch !== false,
+    candidatesMatch,
+    alreadyWonMatch,
+    winnerLinesMatch,
+    vacancyMatch,
+    line,
+  };
+};
+
+// With entry numbers compared, a row shows 'entrant · entry number' so a changed entry number is visible
+const identityText = (r, withUnique) => (r ? (withUnique ? `${r.entryData} · ${r.uniqueData}` : r.entryData) : null);
+
+const mismatchRows = (list, kind, limit, withUnique = false) => {
   const out = [];
   for (const row of list.rows) {
     if (row.ok || out.length >= limit) continue;
-    out.push({
+    const m = {
       kind,
       index: row.index,
       order: row.order,
-      expected: row.expected ? row.expected.entryData : null,
-      actual: row.actual ? row.actual.entryData : null,
+      expected: identityText(row.expected, withUnique),
+      actual: identityText(row.actual, withUnique),
       group: row.expected ? row.expected.group : row.actual ? row.actual.group : '',
-    });
+    };
+    // Same winner, different assigned item (preference draws only)
+    if (row.itemMismatch) m.actualGroup = row.actual.group;
+    out.push(m);
   }
   return out;
 };
@@ -107,7 +162,7 @@ const MISMATCH_LIMIT = 200; // how many mismatch examples reach the screen and t
 
 /**
  * Verifies one bundle, together with the original package when it is a mass draw.
- * @param {{bundleBytes: Uint8Array, packageBytes?: Uint8Array, onStage?: (id: string, info: object) => void}} args
+ * @param {{bundleBytes: Uint8Array, packageBytes?: Uint8Array|Blob, onStage?: (id: string, info: object) => void}} args
  * @returns {Promise<{verdict: string, facts: object, mismatches: Array, log: object}>}
  *   verdict is one of VERDICT. Failures come back as a verdict rather than an exception; only cancellation throws.
  */
@@ -194,9 +249,12 @@ export const runVerify = async ({ bundleBytes, packageBytes, onStage = () => {} 
 
   // ② Package, mass draws only. A tampered package makes identity comparison meaningless, so it goes straight into the verdict.
   let identities = null;
+  let massInput = null;
+  const isMassV2 = read.meta.isMass && !!read.mass && Number(read.mass.formatVersion) === 2;
   if (read.meta.isMass) {
     enter('package');
-    if (!packageBytes || packageBytes.length === 0) {
+    const packageSize = packageBytes ? (packageBytes instanceof Uint8Array ? packageBytes.length : Number(packageBytes.size) || 0) : 0;
+    if (packageSize === 0) {
       return {
         verdict: VERDICT.UNVERIFIABLE,
         facts: { ...facts, failedStage: 'package', reason: msg('msg.verify.packageNeeded') },
@@ -206,11 +264,28 @@ export const runVerify = async ({ bundleBytes, packageBytes, onStage = () => {} 
     }
     let pkg;
     try {
-      pkg = await verifyMassPackage(packageBytes, read.mass, {
-        onFile: (info) => report('package', { intra: info.total ? (info.index + 1) / info.total : 0, file: info.filename }),
-      });
+      if (isMassV2) {
+        // Read by slices: a File stays on disk, so a package of any size fits in memory
+        pkg = await verifyMassPackageV2(packageBytes, read.mass, {
+          onProgress: (info) => report('package', { intra: info.total ? info.done / info.total : 0, file: info.file }),
+        });
+      } else {
+        const bytes = packageBytes instanceof Uint8Array ? packageBytes : new Uint8Array(await packageBytes.arrayBuffer());
+        pkg = await verifyMassPackage(bytes, read.mass, {
+          onFile: (info) => report('package', { intra: info.total ? (info.index + 1) / info.total : 0, file: info.filename }),
+        });
+      }
     } catch (e) {
       if (e && e.cancelled) throw e;
+      // A read that broke off midway proves nothing either way
+      if (e && e.incomplete) {
+        return {
+          verdict: VERDICT.INCOMPLETE,
+          facts: { ...facts, failedStage: 'package', reason: msg('msg.verify.incomplete') },
+          mismatches: [],
+          log: null,
+        };
+      }
       return {
         verdict: VERDICT.UNVERIFIABLE,
         facts: { ...facts, failedStage: 'package', reason: messageOf(e) },
@@ -218,15 +293,46 @@ export const runVerify = async ({ bundleBytes, packageBytes, onStage = () => {} 
         log: null,
       };
     }
-    facts.package = {
-      ok: pkg.ok,
-      packageHashMatch: pkg.packageHashMatch,
-      manifestMatch: pkg.manifestMatch,
-      merkleMatch: pkg.merkleMatch,
-      fileHashMismatch: pkg.fileHashMismatch.map((f) => f.filename),
-      missingLines: pkg.missingLines,
-    };
-    identities = pkg.identities;
+    if (isMassV2) {
+      facts.package = {
+        v2: true,
+        ok: pkg.ok,
+        sealMatch: pkg.sealMatch,
+        manifestSha256: pkg.manifestSha256,
+        expectedManifestSha256: pkg.expectedManifestSha256,
+        zipSha256: pkg.zipSha256,
+        expectedZipSha256: pkg.expectedZipSha256,
+        zipHashMatch: pkg.zipHashMatch,
+        structure: pkg.structure,
+        summaryMatch: pkg.summaryMatch,
+        extraEntries: pkg.extraEntries,
+        missingEntries: pkg.missingEntries,
+        fileHashMismatch: pkg.fileHashMismatch.map((f) => f.filename),
+        lineCountMismatch: pkg.lineCountMismatch.map((f) => f.filename),
+        merkleMatch: pkg.merkleMatch,
+        removedMatch: pkg.removedMatch,
+        candidateMismatch: pkg.candidateMismatch,
+        missingLines: pkg.missingLines,
+      };
+      // ⚠ A manifest that is not the sealed one makes everything after it meaningless, so the run ends here
+      if (!pkg.sealMatch) {
+        report('package', { intra: 1, done: { package: facts.package } });
+        return { verdict: VERDICT.PACKAGE_MISMATCH, facts, mismatches: [], log: null };
+      }
+      identities = new Map();
+      for (const [line, row] of pkg.lines) identities.set(line, row.entryData);
+      massInput = { formatVersion: 2, manifest: pkg.manifest, lines: pkg.lines };
+    } else {
+      facts.package = {
+        ok: pkg.ok,
+        packageHashMatch: pkg.packageHashMatch,
+        manifestMatch: pkg.manifestMatch,
+        merkleMatch: pkg.merkleMatch,
+        fileHashMismatch: pkg.fileHashMismatch.map((f) => f.filename),
+        missingLines: pkg.missingLines,
+      };
+      identities = pkg.identities;
+    }
     if (!pkg.ok) candidates.push(VERDICT.PACKAGE_MISMATCH);
     report('package', { intra: 1, done: { package: facts.package } });
   }
@@ -252,11 +358,21 @@ export const runVerify = async ({ bundleBytes, packageBytes, onStage = () => {} 
   let reproduced;
   try {
     reproduced = reproduce(
-      { ...read.input, appVersion: read.meta.appVersion },
+      { ...read.input, appVersion: read.meta.appVersion, ...(massInput ? { mass: massInput } : {}) },
       { onStage: (id, info) => report('reproduce', { intra: (info && info.intra) || 0, inner: id, info: info || null }) },
     );
   } catch (e) {
     if (e && e.cancelled) throw e;
+    // The replay asked for a line the bundle never named: the bundle's draw trail is not this draw's
+    if (e && e.code === 'msg.mass.lineNotCollected') {
+      facts.massTrail = { candidatesMatch: false, alreadyWonMatch: null, winnerLinesMatch: null, vacancyMatch: null, line: e.params.line };
+      return {
+        verdict: worst(candidates.concat(VERDICT.MISMATCH)),
+        facts: { ...facts, failedStage: 'reproduce', reason: messageOf(e) },
+        mismatches: [],
+        log: null,
+      };
+    }
     return {
       verdict: VERDICT.UNVERIFIABLE,
       facts: { ...facts, failedStage: 'reproduce', reason: messageOf(e) },
@@ -287,7 +403,11 @@ export const runVerify = async ({ bundleBytes, packageBytes, onStage = () => {} 
   if (read.meta.isMass) identityCompared = fillMassIdentity(reproduced.winnerList, identities || new Map());
 
   const reproducedRows = normalizeReproduced(reproduced.winnerList, { isMatchDraw: read.meta.isMatchDraw });
-  const result = compare(reproducedRows, read.expected.rows);
+  const compareUniqueData = !!read.meta.category.categoryInfo.uniqueDataUse;
+  const result = compare(reproducedRows, read.expected.rows, {
+    isPreferenceDraw: !!read.meta.category.categoryInfo.isPreferenceDraw,
+    compareUniqueData,
+  });
   facts.compare = { isMatch: result.isMatch, ...result.summary, identityCompared };
 
   // The draw picked backup winners, yet not a single backup label could be read from the result file. That is unreadable, not a mismatch.
@@ -309,10 +429,15 @@ export const runVerify = async ({ bundleBytes, packageBytes, onStage = () => {} 
     candidates.push(VERDICT.PENDING);
   }
   if (!result.isMatch) candidates.push(VERDICT.MISMATCH);
+  // A v2 bulk draw also writes its whole trail: every drawn line, the skipped re-wins and the empty slots
+  if (isMassV2) {
+    facts.massTrail = compareMassTrail(reproduced, read.mass);
+    if (!facts.massTrail.ok) candidates.push(VERDICT.MISMATCH);
+  }
   report('compare', { intra: 1, done: { compare: facts.compare } });
 
-  const mismatches = mismatchRows(result.winner, 'winner', MISMATCH_LIMIT).concat(
-    mismatchRows(result.preliminary, 'preliminary', MISMATCH_LIMIT),
+  const mismatches = mismatchRows(result.winner, 'winner', MISMATCH_LIMIT, compareUniqueData).concat(
+    mismatchRows(result.preliminary, 'preliminary', MISMATCH_LIMIT, compareUniqueData),
   );
 
   return {

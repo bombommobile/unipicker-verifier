@@ -25,7 +25,7 @@ import { resolveLogicVersion } from '../pipeline/logicVersion.js';
 import { findCategory } from '../domain/categories.js';
 import { buildReproduceInput } from '../domain/buildInput.js';
 import { msg, MessageError } from '../msg/index.js';
-import { VERIFICATION_JSON, MASS_JSON, validateBundle, hasPrelimLabel, ALL_LABELS } from './schema.js';
+import { VERIFICATION_JSON, MASS_JSON, validateBundle, hasPrelimLabel, ALL_LABELS, massV2Violation } from './schema.js';
 import { sha256Bytes } from './sha256Bytes.js';
 
 const bundleError = (code, params, errors) => {
@@ -85,12 +85,30 @@ export const mapGrid = (grid, headerMap, opt) => {
   return { rows, fields: fields.filter(Boolean), unmapped, overWide };
 };
 
+// A preference draw's 1st..10th preference columns
+const PREFERENCE_FIELDS = [
+  FIELD_ID.PREFERENCE_1,
+  FIELD_ID.PREFERENCE_2,
+  FIELD_ID.PREFERENCE_3,
+  FIELD_ID.PREFERENCE_4,
+  FIELD_ID.PREFERENCE_5,
+  FIELD_ID.PREFERENCE_6,
+  FIELD_ID.PREFERENCE_7,
+  FIELD_ID.PREFERENCE_8,
+  FIELD_ID.PREFERENCE_9,
+  FIELD_ID.PREFERENCE_10,
+];
+
 // Entrant rows. Entry order is the order rids are assigned in, so the order written in the file becomes seq as it stands.
 const toEntryRows = (rows) =>
   rows.map((r, i) => {
     const row = { [FIELD_ID.SEQ]: i + 1, [FIELD_ID.ENTRY_DATA]: str(r[FIELD_ID.ENTRY_DATA]) };
     if (r[FIELD_ID.ENTRY_TYPE] != null) row[FIELD_ID.ENTRY_TYPE] = str(r[FIELD_ID.ENTRY_TYPE]);
     if (r[FIELD_ID.ENTRY_ESSENTIAL_DATA] != null) row[FIELD_ID.ENTRY_ESSENTIAL_DATA] = r[FIELD_ID.ENTRY_ESSENTIAL_DATA];
+    if (r[FIELD_ID.ENTRY_UNIQUE_DATA] != null) row[FIELD_ID.ENTRY_UNIQUE_DATA] = str(r[FIELD_ID.ENTRY_UNIQUE_DATA]);
+    for (const f of PREFERENCE_FIELDS) {
+      if (r[f] != null) row[f] = str(r[f]);
+    }
     return row;
   });
 
@@ -126,7 +144,7 @@ const toResultRows = (rows, isMatchDraw, prelimOrderMain) => {
     const entryData = isMatchDraw
       ? pairKey(r[FIELD_ID.ENTRY_DATA], r[FIELD_ID.MATCH_ENTRY_DATA])
       : str(r[FIELD_ID.ENTRY_DATA]);
-    return { entryData, type, group, order, isPreliminary };
+    return { entryData, uniqueData: str(r[FIELD_ID.ENTRY_UNIQUE_DATA]), type, group, order, isPreliminary };
   });
 };
 
@@ -199,6 +217,11 @@ const toForm = (setting, method, drawingCount) => ({
   lotteryNumberTrunEndNum: setting.lotteryNumberTrunEndNum,
   drawingResultSort: setting.drawingResultSort,
   lotteryBonusNumberUse: setting.lotteryBonusNumberUse,
+  preliminaryOrderDrawingUse: setting.preliminaryOrderDrawingUse,
+  preliminaryOrderDrawingMethod: setting.preliminaryOrderDrawingMethod,
+  preferenceAssignMethod: setting.preferenceAssignMethod,
+  remainAutoAssignUse: setting.remainAutoAssignUse,
+  preliminaryAllLoserUse: setting.preliminaryAllLoserUse,
 });
 
 // Reads one enclosed table file and maps it onto internal field names.
@@ -278,11 +301,21 @@ export const readBundle = async (bytes) => {
     } catch (e) {
       throw bundleError('msg.bundle.massJsonInvalid');
     }
+    // A v2 package carries its own shape: the sealed manifest hash and the draw trail
+    if (Number(mass && mass.formatVersion) === 2) {
+      const violation = massV2Violation(mass);
+      if (violation) throw bundleError(violation);
+    }
     const summary = typeof mass.manifest === 'string' ? JSON.parse(mass.manifest) : mass.manifest;
     if (!summary || !(Number(summary.totalLines) > 0)) throw bundleError('msg.bundle.massNoTotalLines');
     mass = { ...mass, manifest: summary };
     // buildReproduceInput expects a manifest that also carries the per-file line sum; a bundle holds only the summary, so the total is used for both
-    manifest = { totalLines: Number(summary.totalLines), sumLines: Number(summary.totalLines), linesMatch: true };
+    manifest = {
+      totalLines: Number(summary.totalLines),
+      sumLines: Number(summary.totalLines),
+      linesMatch: true,
+      formatVersion: Number(mass.formatVersion) === 2 ? 2 : 1,
+    };
   } else if (!isRangeEntry) {
     if (!fileBytes.entry) throw bundleError('msg.bundle.entryFileMissing');
     const mapped = readTableOf(fileBytes.entry, bundle.files.entry, 'entry');

@@ -333,7 +333,16 @@ export const buildReproduceInput = (state) => {
   if (dupFixed && Number(form.dupUse ?? FIELD_ID.IMPOSSIBLE) !== FIELD_ID.IMPOSSIBLE) {
     warn('dup', 'msg.input.dupFixed');
   }
-  const dupUse = dupFixed ? FIELD_ID.IMPOSSIBLE : cat.dup ? Number(form.dupUse ?? FIELD_ID.POSSIBLE) : FIELD_ID.POSSIBLE;
+  // A v2 bulk package carries an applicant column, so its re-win limit is part of the draw
+  const isMassV2 = isMass && !!state.manifest && state.manifest.formatVersion === 2;
+  // Weighted draws have no setting screen but still store a value (default IMPOSSIBLE) that decides duplicate blocking, so it is passed through.
+  const dupUse = dupFixed
+    ? FIELD_ID.IMPOSSIBLE
+    : cat.weight
+    ? (Number(form.dupUse ?? FIELD_ID.IMPOSSIBLE) === FIELD_ID.POSSIBLE ? FIELD_ID.POSSIBLE : FIELD_ID.IMPOSSIBLE)
+    : cat.dup || isMassV2
+    ? Number(form.dupUse ?? FIELD_ID.POSSIBLE)
+    : FIELD_ID.POSSIBLE;
   let duplicateWinnerCount;
   let duplicateWinnerCountUseType;
   let duplicateCheckBaseValue;
@@ -360,7 +369,8 @@ export const buildReproduceInput = (state) => {
   const prelimCount = prelim.use
     ? (prelim.method === PRELIMINARY_ORDER_TYPE.ALL.id ? prelim.count : sumWinCount(preliminaryList))
     : 0;
-  if (isMass && state.manifest && mainCount + prelimCount > state.manifest.totalLines) {
+  // v2 has no all-win rule for more slots than lines: the slots past the lines stay empty
+  if (isMass && !isMassV2 && state.manifest && mainCount + prelimCount > state.manifest.totalLines) {
     err('winSetting', 'msg.input.overTotalLines', { count: mainCount + prelimCount, total: state.manifest.totalLines });
   }
   // With companion assignment one person takes several tickets, so the check is against the total winnable count, not the number of entrants
@@ -406,6 +416,16 @@ export const buildReproduceInput = (state) => {
   }
   // Lottery bonus number: used when the bundle carries it. Only older bundles without it let the engine infer it from the draw count.
   if (typeof form.lotteryBonusNumberUse === 'boolean') setting.lotteryBonusNumberUse = form.lotteryBonusNumberUse;
+  // Preference draw: the assignment options, and backups even with no backup row (every loser a backup, per group)
+  if (cat.preference) {
+    setting.preferenceAssignMethod = form.preferenceAssignMethod;
+    setting.remainAutoAssignUse = form.remainAutoAssignUse === true;
+    setting.preliminaryAllLoserUse = form.preliminaryAllLoserUse === true;
+    if (!prelim.use && setting.preliminaryAllLoserUse && form.preliminaryOrderDrawingUse === true) {
+      const method = form.preliminaryOrderDrawingMethod === PRELIMINARY_ORDER_TYPE.TYPE.id ? PRELIMINARY_ORDER_TYPE.TYPE.id : PRELIMINARY_ORDER_TYPE.ALL.id;
+      prelim = { use: true, method, count: 0 };
+    }
+  }
   if (prelim.use) {
     setting.preliminaryOrderDrawingUse = true;
     setting.preliminaryOrderDrawingMethod = prelim.method;

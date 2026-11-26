@@ -218,6 +218,7 @@ html[lang="en"] :is(h1,h2,h3,b,strong,.brand span,.big){letter-spacing:-.01em}
 
 .card{margin-top:48px}
 .card h2{font-size:20px;letter-spacing:-.03em;padding-bottom:16px;border-bottom:2px solid var(--ink)}
+.factgroup+.factgroup{margin-top:28px}
 .factgroup h3{padding:24px 0 10px;border-bottom:1px solid var(--ink-15);font-size:13.5px;font-weight:700;letter-spacing:-.01em;color:var(--ink-55)}
 .factrows{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 48px}
 .factrows>div{display:flex;justify-content:space-between;gap:16px;padding:14px 0;border-bottom:1px solid var(--ink-15);font-size:14.5px}

@@ -88,7 +88,7 @@ const sizeText = (bytes) =>
 
 // ── Verdict ↔ stage ──
 // Verdict tone: separates a definite disagreement (mismatch, seed, package) from "could not be read, so cannot be judged" (pending, unverifiable)
-const TONE = { match: 'ok', mismatch: 'no', seedMismatch: 'no', packageMismatch: 'no', pending: 'hold', unverifiable: 'hold' };
+const TONE = { match: 'ok', mismatch: 'no', seedMismatch: 'no', packageMismatch: 'no', pending: 'hold', unverifiable: 'hold', incomplete: 'hold' };
 const GLYPH = { ok: '✓', no: '✕', hold: '✕' };
 
 // Which stage went wrong, so the failure is marked on that stage's own row
@@ -103,6 +103,21 @@ const failedStageOf = (done) => {
 // Joins only the items that disagreed in the package comparison
 const packageReason = (pkg) => {
   const out = [];
+  // A v2 package: the zip hash alone never counts against it — only content does
+  if (pkg.v2) {
+    if (!pkg.sealMatch) return t('facts.package.v2.seal');
+    if (pkg.structure.length > 0) out.push(t('facts.package.v2.structure', { value: pkg.structure.join(', ') }));
+    if (!pkg.summaryMatch) out.push(t('facts.package.v2.summary'));
+    if (pkg.extraEntries.length > 0) out.push(t('facts.package.v2.extra', { count: pkg.extraEntries.length }));
+    if (pkg.missingEntries.length > 0) out.push(t('facts.package.v2.missing', { count: pkg.missingEntries.length }));
+    if (pkg.fileHashMismatch.length > 0) out.push(t('facts.package.files', { count: pkg.fileHashMismatch.length }));
+    if (pkg.lineCountMismatch.length > 0) out.push(t('facts.package.v2.lineCount', { count: pkg.lineCountMismatch.length }));
+    if (!pkg.merkleMatch) out.push(t('facts.package.merkle'));
+    if (pkg.removedMatch === false) out.push(t('facts.package.v2.removed'));
+    if (pkg.candidateMismatch.length > 0) out.push(t('facts.package.v2.candidates', { count: pkg.candidateMismatch.length }));
+    if (pkg.missingLines.length > 0) out.push(t('facts.package.v2.lines', { count: pkg.missingLines.length }));
+    return out.join(t('sep.list'));
+  }
   if (!pkg.packageHashMatch) out.push(t('facts.package.hash'));
   if (!pkg.manifestMatch) out.push(t('facts.package.manifest'));
   if (!pkg.merkleMatch) out.push(t('facts.package.merkle'));
@@ -111,8 +126,20 @@ const packageReason = (pkg) => {
   return out.join(t('sep.list'));
 };
 
+// The package line of a v2 bulk draw: content match, and whether the zip is the original file or a re-compressed one
+const packageOkLabel = (pkg) => (pkg.v2 ? t(pkg.zipHashMatch === false ? 'facts.package.v2.repacked' : 'facts.package.v2.ok') : t('facts.package.ok'));
+
+const massTrailSub = (trail) => t('verdict.massTrail.sub', { line: trail && trail.line != null ? t('verdict.massTrail.line', { line: trail.line }) : '' });
+
 const verdictSub = (verdict, facts) => {
   const c = facts.compare;
+  if (verdict === 'incomplete') return t('verdict.incomplete.sub');
+  if (verdict === 'match' && facts.package && facts.package.v2) {
+    const key = facts.package.zipHashMatch === false ? 'verdict.match.sub.massV2Repacked' : 'verdict.match.sub.massV2';
+    return t(key, { winner: c.winner.actual }) + (c.preliminary.actual > 0 ? t('verdict.match.sub.prelim', { prelim: c.preliminary.actual }) : '');
+  }
+  // A v2 draw record that disagrees, with the result rows themselves agreeing (or never reached)
+  if (verdict === 'mismatch' && facts.massTrail && !facts.massTrail.ok && (!c || c.isMatch)) return massTrailSub(facts.massTrail);
   if (verdict === 'match') {
     return (
       t('verdict.match.sub', { winner: c.winner.actual }) +
@@ -120,9 +147,11 @@ const verdictSub = (verdict, facts) => {
     );
   }
   if (verdict === 'mismatch') {
+    const item = c.winItem && c.winItem.first;
     return (
       t('verdict.mismatch.sub', { actual: c.winner.actual, matched: c.winner.matched }) +
-      (c.preliminary.actual > 0 ? t('verdict.mismatch.sub.prelim', { actual: c.preliminary.actual, matched: c.preliminary.matched }) : '')
+      (c.preliminary.actual > 0 ? t('verdict.mismatch.sub.prelim', { actual: c.preliminary.actual, matched: c.preliminary.matched }) : '') +
+      (item ? t('verdict.mismatch.sub.item', { count: c.winItem.mismatched, entry: item.entryData, expected: item.expected, actual: item.actual }) : '')
     );
   }
   if (verdict === 'seedMismatch') return t('verdict.seedMismatch.sub', { derived: facts.seed.derived, seed: facts.seed.seed });
@@ -170,7 +199,10 @@ const stageDoneDetail = (id, facts) => {
   if (id === 'bundle' && facts.appVersion) {
     return t('stage.bundle.doneFacts', { schema: facts.schemaVersion, app: facts.appVersion });
   }
-  if (id === 'package' && facts.package) return facts.package.ok ? t('stage.package.doneFacts') : packageReason(facts.package);
+  if (id === 'package' && facts.package) {
+    if (!facts.package.ok) return packageReason(facts.package);
+    return facts.package.v2 ? t('stage.package.doneFacts.v2') : t('stage.package.doneFacts');
+  }
   if (id === 'seedDerive' && facts.seed) return seedDetail(facts.seed);
   if (id === 'reproduce' && facts.reproducedCounts) {
     const c = facts.reproducedCounts;
@@ -497,7 +529,8 @@ const startRun = async () => {
   try {
     job = {
       bundle: new Uint8Array(await picked.bundle.arrayBuffer()),
-      package: picked.package ? new Uint8Array(await picked.package.arrayBuffer()) : null,
+      // The package goes over as the File itself: it is read by slices, so its size never has to fit in memory
+      package: picked.package || null,
     };
   } catch (e) {
     addMsg('err', t('file.readFailed'));
@@ -799,7 +832,18 @@ const factGroups = (facts) => {
           : '',
         facts.compare && !facts.compare.isMatch,
       ],
-      ['facts.package', facts.package ? (facts.package.ok ? t('facts.package.ok') : packageReason(facts.package)) : '', facts.package && !facts.package.ok],
+      ['facts.package', facts.package ? (facts.package.ok ? packageOkLabel(facts.package) : packageReason(facts.package)) : '', facts.package && !facts.package.ok],
+      ['facts.massTrail', facts.massTrail ? t(facts.massTrail.ok ? 'facts.massTrail.ok' : 'facts.massTrail.bad') : '', facts.massTrail && !facts.massTrail.ok],
+      // Shown so a person can hold them against the draw history and the certificate
+      ['facts.manifestSha256', facts.package && facts.package.v2 ? facts.package.manifestSha256 || facts.package.expectedManifestSha256 : '', facts.package && facts.package.v2 && !facts.package.sealMatch],
+      [
+        'facts.zipSha256',
+        facts.package && facts.package.v2 && facts.package.zipSha256
+          ? facts.package.zipHashMatch === false
+            ? t('facts.zipSha256.differs', { actual: facts.package.zipSha256, expected: facts.package.expectedZipSha256 })
+            : facts.package.zipSha256
+          : '',
+      ],
     ]),
     group('facts.group.file', [
       ['facts.appVersion', facts.appVersion],
