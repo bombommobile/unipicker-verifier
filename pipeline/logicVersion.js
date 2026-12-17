@@ -38,7 +38,7 @@ export const LOGIC_VERSIONS = [
 // The most recent app version whose draw sources were compared and found unchanged.
 // ⚠ The fingerprint baseline of the ported sources lives on the app side. This must equal the app version of that baseline,
 //   and the app tests compare the two, so re-taking the baseline means raising this as well.
-export const CONFIRMED_APP_VERSION = '5.1.1';
+export const CONFIRMED_APP_VERSION = '5.1.2';
 
 // Reads '5.1.1', 'v5.1.1' and '5.1.1-beta.2' all as [5,1,1]. A pre-release/build tail plays no part in range
 // matching. Anchored to the string's end, so trailing junk ('5x', '5.1.bad', '5.1.0evil') is rejected, not truncated.
