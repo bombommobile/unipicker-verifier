@@ -22,14 +22,18 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title data-i18n="app.title">UniPicker Draw Replay Verifier — check a draw result with a single verification file</title>
-<meta name="description" data-i18n-content="meta.description" content="Upload the verification file stored in your draw result folder and this page replays the draw inside your browser to check that the result is the same. Files are never sent to a server.">
+<title data-i18n="app.title">Fair Draw Verifier: Verify a UniPicker Draw with Its Verification File | UniPicker</title>
+<meta name="description" data-i18n-content="meta.description" content="Verify a UniPicker draw with the verification file saved in your draw result folder. The verifier replays the draw in your browser with the same published draw code and checks that the result matches. Files are never sent to a server.">
 <link rel="canonical" href="https://www.unipicker.com/drawing/verifier/en/">
 <link rel="alternate" hreflang="ko" href="https://www.unipicker.com/drawing/verifier/">
 <link rel="alternate" hreflang="en" href="https://www.unipicker.com/drawing/verifier/en/">
 <link rel="alternate" hreflang="x-default" href="https://www.unipicker.com/drawing/verifier/">
 <meta name="robots" content="index, follow">
 <meta property="og:locale" content="en_US">
+<meta property="og:type" content="website">
+<meta property="og:title" data-i18n-content="og.title" content="UniPicker Fair Draw Verifier">
+<meta property="og:description" data-i18n-content="og.description" content="Replay a UniPicker draw with its verification file and check that the result matches the original.">
+<script type="application/ld+json" data-i18n-jsonld>{"@context":"https://schema.org","@type":"WebApplication","@id":"https://www.unipicker.com/drawing/verifier/#app","name":"UniPicker Fair Draw Verifier","url":"https://www.unipicker.com/drawing/verifier/en/","description":"Verify a UniPicker draw with the verification file saved in your draw result folder. The verifier replays the draw in your browser with the same published draw code and checks that the result matches. Files are never sent to a server.","inLanguage":"en-US","applicationCategory":"UtilitiesApplication","operatingSystem":"All","browserRequirements":"Requires JavaScript","isAccessibleForFree":true,"offers":{"@type":"Offer","price":"0","priceCurrency":"KRW"},"sameAs":["https://github.com/bombommobile/unipicker-verifier"],"publisher":{"@type":"Organization","@id":"https://www.unipicker.com/#organization","name":"UniPicker","url":"https://www.unipicker.com"}}</script>
 <link rel="icon" type="image/svg+xml" href="../ui/favicon.svg">
 <link rel="stylesheet" href="../ui/style.css">
 </head>
@@ -58,7 +62,7 @@
     <div class="inner hero-row">
       <div>
         <h1>
-          <span data-i18n="hero.title">The draw source code UniPicker publishes</span>
+          <span data-i18n-html="hero.title">Verifiable draws,<br>with published draw code</span>
           <span class="accent" data-i18n="hero.title.accent">Fair Draw Verifier</span>
         </h1>
         <p class="lead" data-i18n-html="hero.lead">Replay a draw with the verification file created for you when the draw finished, and check it against the original result.<br>The draw logic this verifier runs is the same logic the UniPicker software uses,<br>and it is published on GitHub so that anyone can check it.</p>

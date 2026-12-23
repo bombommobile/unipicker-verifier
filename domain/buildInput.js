@@ -144,6 +144,16 @@ export const mapPrelimOrderWinSetting = (mainRows) => {
   };
 };
 
+// A weighted-draw row that seats nobody. The per-group pool skips a group whose total is 0 on purpose, so there only a group
+// with a positive total holding a 0 row is refused; the single pool refuses any such row.
+const hasZeroWinCountRow = (cat, list) => {
+  const isZero = (w) => !(Number(w[FIELD_ID.WIN_COUNT]) > 0);
+  if (!(cat.categoryInfo && cat.categoryInfo.weightByEntryType)) return list.some(isZero);
+  const sums = new Map();
+  for (const w of list) sums.set(w[FIELD_ID.ENTRY_TYPE], (sums.get(w[FIELD_ID.ENTRY_TYPE]) || 0) + Number(w[FIELD_ID.WIN_COUNT] || 0));
+  return list.some((w) => isZero(w) && sums.get(w[FIELD_ID.ENTRY_TYPE]) > 0);
+};
+
 const sumWinCount = (list) => list.reduce((s, w) => s + winCountOf(w[FIELD_ID.WIN_COUNT]), 0);
 
 /**
@@ -202,18 +212,26 @@ export const buildReproduceInput = (state) => {
     err('entry', 'msg.input.entryNeedGroup');
   }
 
+  const weightDrawMethod = cat.weight
+    ? (form.weightDrawMethod === WEIGHT_DRAW_METHOD.RANK ? WEIGHT_DRAW_METHOD.RANK : WEIGHT_DRAW_METHOD.SECTION)
+    : undefined;
+
   // Weighted draws require a numeric weight column
   let totalDrawingWeight = 0;
   if (cat.weight && entryRows.length > 0) {
     let hasInvalid = false;
     let hasZero = false;
+    let hasFraction = false;
     for (const r of entryRows) {
       const w = num(r[FIELD_ID.ENTRY_ESSENTIAL_DATA]);
       if (Number.isNaN(w)) { hasInvalid = true; break; }
       if (w <= 0) hasZero = true;
+      if (!Number.isInteger(w)) hasFraction = true;
       totalDrawingWeight += w;
     }
     if (hasInvalid) err('entry', 'msg.input.entryNeedWeight');
+    // Method A draws a whole-number point, so a fractional weight is not proportional there; method B takes fractions
+    else if (hasFraction && weightDrawMethod === WEIGHT_DRAW_METHOD.SECTION) err('entry', 'msg.input.weightFraction');
     else if (hasZero) warn('entry', 'msg.input.weightZero');
   }
   // Companion assignment: each entrant's winnable count is how many tickets they take, so reproduction does not hold without it
@@ -246,10 +264,6 @@ export const buildReproduceInput = (state) => {
       else lotteryStat = stat;
     }
   }
-
-  const weightDrawMethod = cat.weight
-    ? (form.weightDrawMethod === WEIGHT_DRAW_METHOD.RANK ? WEIGHT_DRAW_METHOD.RANK : WEIGHT_DRAW_METHOD.SECTION)
-    : undefined;
 
   // Win setting: read from a file, entered directly, or absent (tournament)
   let winSettingList = [];
@@ -302,6 +316,8 @@ export const buildReproduceInput = (state) => {
         winSettingList = mapped.winSettingList;
         preliminaryList = mapped.preliminaryList;
         prelim = mapped.prelim;
+        // Only weighted draws refuse it, as the app does: a preference draw takes a 0-seat row as is
+        if (cat.weight && (hasZeroWinCountRow(cat, winSettingList) || hasZeroWinCountRow(cat, preliminaryList))) err('winSetting', 'msg.input.winCountZero');
         const expected = cat.prelim == null ? [] : [].concat(cat.prelim);
         if (prelim.use && expected.length < 1) warn('winSetting', 'msg.input.prelimUnexpected');
         else if (prelim.use && !expected.includes(prelim.method)) {
@@ -324,7 +340,8 @@ export const buildReproduceInput = (state) => {
   // Ball number
   if (cat.ball) {
     const ballNumber = String(form.ballNumber == null ? '' : form.ballNumber).trim();
-    if (!/^\d+$/.test(ballNumber)) err('ball', 'msg.input.ballNumber');
+    // The app's ball input takes digits 1 to 9 only, so a 0 cannot come from a real draw
+    if (!/^[1-9]+$/.test(ballNumber)) err('ball', 'msg.input.ballNumber');
   }
 
   // Duplicate-win limit: group categories use the same per-group count model as the draw (GROUP/GROUPNONE).

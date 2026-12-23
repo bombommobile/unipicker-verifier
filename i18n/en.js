@@ -20,12 +20,15 @@
 
 export const en = {
   // ── Document · header ──
-  'app.title': 'UniPicker Draw Replay Verifier — check a draw result with a single verification file',
+  'app.title': 'Fair Draw Verifier: Verify a UniPicker Draw with Its Verification File | UniPicker',
   'app.brand': 'Draw Verifier',
-  'meta.description': 'Upload the verification file stored in your draw result folder and this page replays the draw inside your browser to check that the result is the same. Files are never sent to a server.',
+  'jsonld.name': 'UniPicker Fair Draw Verifier',
+  'meta.description': 'Verify a UniPicker draw with the verification file saved in your draw result folder. The verifier replays the draw in your browser with the same published draw code and checks that the result matches. Files are never sent to a server.',
+  'og.title': 'UniPicker Fair Draw Verifier',
+  'og.description': 'Replay a UniPicker draw with its verification file and check that the result matches the original.',
 
   // ── Hero ──
-  'hero.title': 'The draw source code UniPicker publishes',
+  'hero.title': 'Verifiable draws,<br>with published draw code',
   'hero.title.accent': 'Fair Draw Verifier',
   'hero.lead':
     'Replay a draw with the verification file created for you when the draw finished, and check it against the original result.<br>' +
@@ -64,6 +67,8 @@ export const en = {
   'category.GENERAL_MATCH': 'Match/Pairing Draw',
   'category.GENERAL_SEAT_ASSIGNMENT': 'Seat Draw',
   'category.GENERAL_PREFERENCE': 'Preference Draw',
+  'category.GENERAL_PREFERENCE_ORDER': 'Preference Draw - Draw Order Priority',
+  'category.GENERAL_PREFERENCE_CHOICE': 'Preference Draw - Choice Priority',
   'category.GENERAL_DEFAULT_NUMBER_ONLY': 'Entry Number Draw',
   'category.GENERAL_DEFAULT_NUMBER': 'Entrant & Entry Number Draw',
   'category.GENERAL_RANK_NUMBER': 'Entrant & Entry Number Rank Draw',
@@ -74,6 +79,8 @@ export const en = {
   'category.GENERAL_ENTRY_TYPE_MATCH': 'Group Pairing Draw',
   'category.GENERAL_ENTRY_TYPE_SEAT_ASSIGNMENT': 'Group Seat Draw',
   'category.GENERAL_ENTRY_TYPE_PREFERENCE': 'Group Preference Draw',
+  'category.GENERAL_ENTRY_TYPE_PREFERENCE_ORDER': 'Group Preference Draw - Draw Order Priority',
+  'category.GENERAL_ENTRY_TYPE_PREFERENCE_CHOICE': 'Group Preference Draw - Choice Priority',
   'category.GENERAL_ENTRY_TYPE_GROUP': 'Subgroup Draw',
   'category.GENERAL_ENTRY_TYPE_COMPANION': 'Draw Together by Subgroup',
   'category.MO_DEFAULT': 'SMS Entry Winner Draw',
@@ -89,6 +96,8 @@ export const en = {
   'category.PRESALE_PRELIMINARY_ORDER': 'Backup Winner Ordering Draw',
   'category.PRESALE_ROOM_DISTRIBUTION': 'Room Assignment Draw',
   'category.PRESALE_PREFERENCE': 'Presale Preference Draw',
+  'category.PRESALE_PREFERENCE_ORDER': 'Presale Preference Draw - Draw Order Priority',
+  'category.PRESALE_PREFERENCE_CHOICE': 'Presale Preference Draw - Choice Priority',
   'category.GIFT_DEFAULT': 'Giftcon Winner Draw (basic)',
   'category.GIFT_RANK': 'Giftcon Ranking/Prizes Draw',
   'category.GIFT_RANK_WEIGHT': 'Giftcon Weighted Draw',
@@ -413,6 +422,8 @@ export const en = {
   'msg.input.entryNeedWeight': "A weighted draw needs a numeric '가중치' (weight) column in the entrant file (blanks are not allowed).",
   'msg.input.entryNeedCompanion': "A companion draw needs a numeric '당첨 가능 개수' (available win count) column in the entrant file (blanks are not allowed).",
   'msg.input.weightZero': 'An entrant whose weight is 0 or less cannot win.',
+  'msg.input.weightFraction': 'Weighted draw method A accepts whole-number weights only. Fractional weights can only be drawn with method B.',
+  'msg.input.winCountZero': 'The draw setting file has a row with a win count of 0 or less.',
   'msg.input.drawingCount': 'Please enter a draw count of 1 or more (whole number).',
   'msg.input.prelimCount': 'Please enter a backup winner count of 1 or more (whole number).',
   'msg.input.winSettingEmpty': 'The draw setting file has no data.',
@@ -422,7 +433,7 @@ export const en = {
   'msg.input.winSettingPrelimAll': "The draw setting file you uploaded uses the total (integrated) method. Please choose '전체' (total) as the ordering method.",
   'msg.input.prelimUnexpected': 'This category does not use backup winners, but the setting file has backup rows. The replay follows the file.',
   'msg.input.prelimMethodMismatch': 'The backup winner method in the setting file ({method}) differs from what the category expects ({expected}). The replay follows the file.',
-  'msg.input.ballNumber': 'Please enter the ball number as a number.',
+  'msg.input.ballNumber': 'Please enter the ball number using digits 1 to 9 (0 is not allowed).',
   'msg.input.dupFixed': 'A total (integrated) backup ordering draw cannot limit wins per person. The replay disallows duplicate wins, exactly as the app does.',
   'msg.input.dupCountGroup': 'Please enter a winning group limit of 1 or more (whole number).',
   'msg.input.dupCount': 'Please enter a maximum win count of 1 or more (whole number).',

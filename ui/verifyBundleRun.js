@@ -146,7 +146,7 @@ const mismatchRows = (list, kind, limit, withUnique = false) => {
 
 // Entrant pairs that share a draw sort key. A tie is settled by the entry sequence, so these are the rows
 // the second random number did not order — reported as a fact, never as a verdict.
-const countTiePairs = (list, fieldId) => {
+export const countTiePairs = (list, fieldId) => {
   const counts = new Map();
   for (const entry of list || []) {
     const key = entry[fieldId];
